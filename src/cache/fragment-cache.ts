@@ -243,6 +243,14 @@ export default class FragmentCache {
   ): void {
     const { data, included } = jsonApiDoc;
 
+    // Handle included resources first, as the inner cache stores them before `data`.
+    // This way a record in both takes its fragments from the same copy as its attributes.
+    if (included) {
+      for (const resource of included) {
+        this._collectFragmentsFromResource(resource, fragmentDataByResource);
+      }
+    }
+
     // Handle single resource
     if (data && !Array.isArray(data)) {
       this._collectFragmentsFromResource(data, fragmentDataByResource);
@@ -251,13 +259,6 @@ export default class FragmentCache {
     // Handle array of resources
     if (Array.isArray(data)) {
       for (const resource of data) {
-        this._collectFragmentsFromResource(resource, fragmentDataByResource);
-      }
-    }
-
-    // Handle included resources
-    if (included) {
-      for (const resource of included) {
         this._collectFragmentsFromResource(resource, fragmentDataByResource);
       }
     }
