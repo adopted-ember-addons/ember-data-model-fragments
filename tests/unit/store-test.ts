@@ -6,6 +6,7 @@ import Name from '../../demo-app/models/name.ts';
 import JSONSerializer from '@ember-data/serializer/json';
 import Person from '../../demo-app/models/person.ts';
 import { fragmentArray } from '#src/attributes/index.ts';
+import { recordIdentifierFor } from '@ember-data/store';
 
 let store: TestStore;
 let owner: any;
@@ -160,6 +161,71 @@ module('unit - `DS.Store`', function (hooks) {
       'Winterfell',
       'fragmentArray entry',
     );
+  });
+
+  test('push loads fragments from `included` when `data` is null', function (this: TestContext, assert: Assert) {
+    store.push({
+      data: {
+        type: 'person',
+        id: '1',
+        attributes: { name: { first: 'Eddard', last: 'Stark' } },
+      },
+    });
+
+    store.push({
+      data: null,
+      included: [
+        {
+          type: 'person',
+          id: '1',
+          attributes: { name: { first: 'Ned', last: 'Stark' } },
+        },
+        {
+          type: 'person',
+          id: '2',
+          attributes: {
+            name: { first: 'Catelyn', last: 'Stark' },
+            addresses: [{ street: '1 Great Keep', city: 'Winterfell' }],
+          },
+        },
+      ],
+    });
+
+    const ned = store.peekRecord('person', 1);
+    const catelyn = store.peekRecord('person', 2);
+
+    assert.strictEqual(ned.name.first, 'Ned', 'fragment is updated');
+    assert.notOk(ned.hasDirtyAttributes, 'updated record is clean');
+    assert.strictEqual(catelyn.name.first, 'Catelyn', 'fragment is loaded');
+    assert.deepEqual(
+      catelyn.addresses.map((address: any) => address.street),
+      ['1 Great Keep'],
+      'fragment array is loaded',
+    );
+    assert.notOk(catelyn.hasDirtyAttributes, 'new record is clean');
+  });
+
+  test('push loads fragments for a local record matched by lid', function (this: TestContext, assert: Assert) {
+    const person = store.createRecord('person', {
+      name: { first: 'Bran', last: 'Stark' },
+    });
+    const { lid } = recordIdentifierFor(person);
+
+    store.push({
+      data: {
+        type: 'person',
+        id: '9',
+        lid,
+        attributes: {
+          nickName: 'Bran the Broken',
+          name: { first: 'Brandon', last: 'Stark' },
+        },
+      },
+    });
+
+    assert.strictEqual(person.id, '9', 'the record has its id');
+    assert.strictEqual(person.nickName, 'Bran the Broken', 'attribute is set');
+    assert.strictEqual(person.name.first, 'Brandon', 'fragment is updated');
   });
 
   test('unloadAll destroys fragments', function (this: TestContext, assert: Assert) {
