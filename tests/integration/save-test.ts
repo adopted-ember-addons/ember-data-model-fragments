@@ -9,12 +9,12 @@ import ObjectProxy from '@ember/object/proxy';
 import { copy } from '#src/util/copy.ts';
 import { module, test, skip } from 'qunit';
 import { setupApplicationTest, createClassic } from '../helpers/index.ts';
-import type { TestContext, TestStore } from '../helpers/index.ts';
 import Pretender from 'pretender';
 import { recordIdentifierFor } from '@ember-data/store';
 import ApplicationSerializer from '../../demo-app/serializers/application.ts';
 import Lion from '../../demo-app/models/lion.ts';
 import Elephant from '../../demo-app/models/elephant.ts';
+import type { TestContext, TestStore } from '../helpers/index.ts';
 import type { ResponseHandler } from 'pretender';
 
 /** The request object pretender hands to a response handler. */
@@ -1257,6 +1257,70 @@ module('integration - Persistence', function (hooks) {
           ['Lord'],
           'removed nested fragment array item is not restored',
         );
+      });
+
+      test('keeps a local edit inside a fragment on a sideloaded record', async function (this: TestContext, assert: Assert) {
+        person.name.first = 'Ned';
+
+        respondWithPerson({
+          name: { first: 'Eddard', last: 'Snow', prefixes: [{ name: 'Lord' }] },
+        });
+
+        await zoo.save();
+
+        assert.strictEqual(person.name.first, 'Ned', 'local edit is kept');
+        assert.strictEqual(
+          person.name.last,
+          'Snow',
+          'rest of fragment is updated',
+        );
+        assert.deepEqual(
+          person.name.prefixes.map((prefix: any) => prefix.name),
+          ['Lord'],
+          'nested fragment array is updated',
+        );
+        assert.ok(person.hasDirtyAttributes, 'sideloaded record is dirty');
+
+        person.rollbackAttributes();
+
+        assert.strictEqual(person.name.first, 'Eddard', 'local edit is undone');
+        assert.strictEqual(person.name.last, 'Snow', 'saved value is kept');
+        assert.notOk(person.hasDirtyAttributes, 'sideloaded record is clean');
+      });
+
+      test('keeps a locally replaced fragment on a sideloaded record', async function (this: TestContext, assert: Assert) {
+        person.name = store.createFragment('name', {
+          first: 'Jon',
+          last: 'Snow',
+        });
+
+        respondWithPerson({
+          name: { first: 'Eddard', last: 'Stark of Winterfell' },
+        });
+
+        await zoo.save();
+
+        assert.strictEqual(person.name.first, 'Jon', 'local fragment is kept');
+        assert.ok(person.hasDirtyAttributes, 'sideloaded record is dirty');
+
+        person.rollbackAttributes();
+
+        assert.strictEqual(
+          person.name.last,
+          'Stark of Winterfell',
+          'rolling back restores the saved fragment',
+        );
+        assert.notOk(person.hasDirtyAttributes, 'sideloaded record is clean');
+      });
+
+      test('clears fragments set to null on a sideloaded record', async function (this: TestContext, assert: Assert) {
+        respondWithPerson({ name: null, addresses: null });
+
+        await zoo.save();
+
+        assert.strictEqual(person.name, null, 'fragment is cleared');
+        assert.strictEqual(person.addresses, null, 'fragment array is cleared');
+        assert.notOk(person.hasDirtyAttributes, 'sideloaded record is clean');
       });
 
       test('loads fragments for a record first seen in the save response', async function (this: TestContext, assert: Assert) {
