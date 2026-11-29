@@ -207,17 +207,24 @@ export default class FragmentCache {
     // which requires the owner record to exist in the cache first.
 
     // Step 1: Extract fragment data from resources WITHOUT creating fragment identifiers
-    const fragmentDataByIdentifier = new Map<any, any>();
-    if (doc && doc.content && doc.content.data) {
-      this._collectFragmentsFromDocument(doc.content, fragmentDataByIdentifier);
+    const fragmentDataByResource: [any, any][] = [];
+    if (doc && doc.content) {
+      this._collectFragmentsFromDocument(doc.content, fragmentDataByResource);
     }
 
     // Step 2: Push to inner cache (this creates the owner records)
     const result = this.__innerCache.put(doc);
 
-    // Step 3: Now that owner records exist, push fragment data to create fragment identifiers
-    for (const [identifier, data] of fragmentDataByIdentifier) {
-      this.__fragmentState.pushFragmentData(identifier, data, false);
+    // Step 3: Now that owner records exist, push fragment data to create fragment identifiers.
+    // Identifiers are looked up only now, as the inner put can match a resource to a local
+    // record by lid.
+    const { identifierCache } = this.__storeWrapper;
+    for (const [resource, data] of fragmentDataByResource) {
+      this.__fragmentState.pushFragmentData(
+        identifierCache.getOrCreateRecordIdentifier(resource),
+        data,
+        false,
+      );
     }
 
     return result;
@@ -232,26 +239,27 @@ export default class FragmentCache {
    */
   _collectFragmentsFromDocument(
     jsonApiDoc: any,
-    fragmentDataByIdentifier: Map<any, any>,
+    fragmentDataByResource: [any, any][],
   ): void {
     const { data, included } = jsonApiDoc;
 
+    // Handle included resources first, as the inner cache stores them before `data`.
+    // This way a record in both takes its fragments from the same copy as its attributes.
+    if (included) {
+      for (const resource of included) {
+        this._collectFragmentsFromResource(resource, fragmentDataByResource);
+      }
+    }
+
     // Handle single resource
     if (data && !Array.isArray(data)) {
-      this._collectFragmentsFromResource(data, fragmentDataByIdentifier);
+      this._collectFragmentsFromResource(data, fragmentDataByResource);
     }
 
     // Handle array of resources
     if (Array.isArray(data)) {
       for (const resource of data) {
-        this._collectFragmentsFromResource(resource, fragmentDataByIdentifier);
-      }
-    }
-
-    // Handle included resources
-    if (included) {
-      for (const resource of included) {
-        this._collectFragmentsFromResource(resource, fragmentDataByIdentifier);
+        this._collectFragmentsFromResource(resource, fragmentDataByResource);
       }
     }
   }
@@ -263,22 +271,31 @@ export default class FragmentCache {
    */
   _collectFragmentsFromResource(
     resource: any,
-    fragmentDataByIdentifier: Map<any, any>,
+    fragmentDataByResource: [any, any][],
   ): void {
-    if (!resource || !resource.attributes || !resource.type) {
-      return;
+    const fragmentData = this._takeFragmentAttributes(resource);
+    if (fragmentData) {
+      // Store fragment data for later processing (AFTER inner cache put)
+      fragmentDataByResource.push([resource, fragmentData]);
     }
+  }
 
-    // Get or create identifier for this resource
-    const identifier =
-      this.__storeWrapper.identifierCache.getOrCreateRecordIdentifier({
-        type: resource.type,
-        id: resource.id,
-      });
+  /**
+   * Remove a resource's fragment attributes and return them, or null if it has
+   * none.
+   *
+   * @private
+   */
+  _takeFragmentAttributes(
+    resource: any,
+  ): { attributes: Record<string, any> } | null {
+    if (!resource || !resource.attributes || !resource.type) {
+      return null;
+    }
 
     const definitions = this.__storeWrapper
       .getSchemaDefinitionService()
-      .attributesDefinitionFor(identifier);
+      .attributesDefinitionFor({ type: resource.type });
 
     const fragmentData: Record<string, any> = {};
     const fragmentKeys: string[] = [];
@@ -293,18 +310,19 @@ export default class FragmentCache {
       }
     }
 
-    // Store fragment data for later processing (AFTER inner cache put)
-    if (fragmentKeys.length > 0) {
-      fragmentDataByIdentifier.set(identifier, { attributes: fragmentData });
-
-      // Clone attributes and remove fragment keys to avoid mutating original data
-      // This is necessary because resource.attributes may reference user-provided data
-      const cleanedAttributes = { ...resource.attributes };
-      for (const key of fragmentKeys) {
-        delete cleanedAttributes[key];
-      }
-      resource.attributes = cleanedAttributes;
+    if (fragmentKeys.length === 0) {
+      return null;
     }
+
+    // Clone attributes and remove fragment keys to avoid mutating original data
+    // This is necessary because resource.attributes may reference user-provided data
+    const cleanedAttributes = { ...resource.attributes };
+    for (const key of fragmentKeys) {
+      delete cleanedAttributes[key];
+    }
+    resource.attributes = cleanedAttributes;
+
+    return { attributes: fragmentData };
   }
 
   /**
@@ -539,6 +557,17 @@ export default class FragmentCache {
       };
     }
 
+    // The inner cache's didCommit stores `included` without going through
+    // put() or upsert(), so take out its fragment attributes first.
+    const includedFragmentData: [any, { attributes: Record<string, any> }][] =
+      [];
+    for (const resource of data?.content?.included ?? []) {
+      const fragmentData = this._takeFragmentAttributes(resource);
+      if (fragmentData) {
+        includedFragmentData.push([resource, fragmentData]);
+      }
+    }
+
     // Let inner cache handle the owner record commit first
     const result = this.__innerCache.didCommit(identifier, data);
 
@@ -579,6 +608,20 @@ export default class FragmentCache {
         this.__storeWrapper.notifyChange(identifier, 'attributes', key);
       });
     }
+
+    // Pushed last so that, as with plain attributes, a saved record repeated in
+    // `included` takes its fragments from that copy. Identifiers are looked up
+    // only now, as the commit can give a new record its id or match a resource
+    // to a local record by lid.
+    const { identifierCache } = this.__storeWrapper;
+    for (const [resource, fragmentData] of includedFragmentData) {
+      this.__fragmentState.pushFragmentData(
+        identifierCache.getOrCreateRecordIdentifier(resource),
+        fragmentData,
+        false,
+      );
+    }
+
     return result;
   }
 
