@@ -1,5 +1,16 @@
 # Changelog
 
+## Release (2026-11-29)
+
+* ember-data-model-fragments 9.0.2 (patch)
+
+#### :bug: Bug Fix
+* `ember-data-model-fragments`
+  * [#547](https://github.com/adopted-ember-addons/ember-data-model-fragments/pull/547) Keep fragments on included records in save responses and pushes ([@grayt0r](https://github.com/grayt0r))
+
+#### Committers: 1
+- Ross Grayton ([@grayt0r](https://github.com/grayt0r))
+
 ## Release (2026-10-20)
 
 * ember-data-model-fragments 9.0.1 (patch)
