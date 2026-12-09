@@ -1,5 +1,17 @@
 # Changelog
 
+## Release (2026-12-09)
+
+* ember-data-model-fragments 9.0.3 (patch)
+
+#### :bug: Bug Fix
+* `ember-data-model-fragments`
+  * [#554](https://github.com/adopted-ember-addons/ember-data-model-fragments/pull/554) Cache each type's merged schema in FragmentSchemaService ([@grayt0r](https://github.com/grayt0r))
+  * [#555](https://github.com/adopted-ember-addons/ember-data-model-fragments/pull/555) Skip notifications for fragments nested in a new fragment ([@grayt0r](https://github.com/grayt0r))
+
+#### Committers: 1
+- Ross Grayton ([@grayt0r](https://github.com/grayt0r))
+
 ## Release (2026-11-29)
 
 * ember-data-model-fragments 9.0.2 (patch)
