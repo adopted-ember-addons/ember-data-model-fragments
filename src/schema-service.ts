@@ -51,10 +51,18 @@ function mergedCacheFields(fields: Map<string, any>): Map<string, any> {
 export default class FragmentSchemaService {
   declare store: Store;
   declare _schema: any;
+  declare _fieldsByType: Map<string, Map<string, any>>;
+  declare _cacheFieldsByType: Map<string, Map<string, any>>;
+  declare _attributesByType: Map<string, Record<string, any>>;
 
   constructor(store: Store, schema: any) {
     this.store = store;
     this._schema = schema;
+    // Merged once per type, as ember-data and EDMF look them up on every
+    // attribute read, serialize and rollback, and a model's schema is fixed
+    this._fieldsByType = new Map();
+    this._cacheFieldsByType = new Map();
+    this._attributesByType = new Map();
   }
 
   _fragmentDefinitionsFor(resource: any): Record<string, any> {
@@ -72,6 +80,12 @@ export default class FragmentSchemaService {
   }
 
   _mergedFields(resource: any): Map<string, any> {
+    const type = getType(resource);
+    const cached = this._fieldsByType.get(type);
+    if (cached) {
+      return cached;
+    }
+
     const fields = new Map<string, any>(this._schema.fields(resource));
     const fragments = this._fragmentDefinitionsFor(resource);
 
@@ -79,6 +93,7 @@ export default class FragmentSchemaService {
       fields.set(name, fragments[name]);
     });
 
+    this._fieldsByType.set(type, fields);
     return fields;
   }
 
@@ -103,7 +118,15 @@ export default class FragmentSchemaService {
   }
 
   cacheFields(resource: any): Map<string, any> {
-    return mergedCacheFields(this._mergedFields(resource));
+    const type = getType(resource);
+    const cached = this._cacheFieldsByType.get(type);
+    if (cached) {
+      return cached;
+    }
+
+    const cacheFields = mergedCacheFields(this._mergedFields(resource));
+    this._cacheFieldsByType.set(type, cacheFields);
+    return cacheFields;
   }
 
   transformation(field: any): unknown {
@@ -125,7 +148,7 @@ export default class FragmentSchemaService {
     return {
       ...schema,
       fields: Array.from(fields.values()),
-      cacheFields: mergedCacheFields(fields),
+      cacheFields: this.cacheFields(resource),
     };
   }
 
@@ -154,12 +177,19 @@ export default class FragmentSchemaService {
   }
 
   attributesDefinitionFor(resource: any): Record<string, any> {
+    const type = getType(resource);
+    const cached = this._attributesByType.get(type);
+    if (cached) {
+      return cached;
+    }
+
     const attributes = this._schema.attributesDefinitionFor
       ? { ...this._schema.attributesDefinitionFor(resource) }
       : Object.create(null);
-    const fragments = this._fragmentDefinitionsFor(resource);
+    Object.assign(attributes, this._fragmentDefinitionsFor(resource));
 
-    return Object.assign(attributes, fragments);
+    this._attributesByType.set(type, attributes);
+    return attributes;
   }
 
   relationshipsDefinitionFor(resource: any): unknown {
