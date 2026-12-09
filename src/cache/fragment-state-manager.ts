@@ -918,8 +918,13 @@ export default class FragmentStateManager {
       this.innerCache.upsert(fragmentIdentifier, { attributes }, false);
     }
 
-    // Process any nested fragment attributes
-    this.pushFragmentData(fragmentIdentifier, { attributes }, false);
+    // Process any nested fragment attributes. Like clientDidCreate, skip the
+    // notifications: this is the new fragment's initial state, but its record
+    // may already exist (_getRecord above creates it while building its own
+    // nested fragments). From ember-data 5.8, Model#notifyPropertyChange
+    // consumes the property before dirtying it, so notifying during render
+    // throws a mutation-after-consumption error
+    this.pushFragmentData(fragmentIdentifier, { attributes }, false, false);
     return fragmentIdentifier;
   }
 

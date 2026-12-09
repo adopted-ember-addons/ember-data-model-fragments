@@ -69,6 +69,79 @@ module('Integration | Rendering', function (hooks) {
     assert.dom('[data-title="1"]').hasText('Master of Coin');
   });
 
+  test('construct fragments with nested fragments without autotracking.mutation-after-consumption error', async function (this: TestContext, assert: Assert) {
+    class UserComponent extends Component<{
+      Blocks: { default: [user: any] };
+    }> {
+      user = store.createRecord('user', {
+        orders: [
+          {
+            amount: '799.98',
+            products: [
+              { name: 'Tears of Lys', price: '499.99' },
+              { name: 'The Strangler', price: '299.99' },
+            ],
+          },
+          {
+            amount: '9.99',
+            products: [{ name: 'Milk of the Poppy', price: '9.99' }],
+            product: { name: 'Sweetsleep', price: '19.99' },
+          },
+        ],
+      });
+
+      <template>{{yield this.user}}</template>
+    }
+
+    // A class declaration rather than an expression: decorators are not
+    // allowed in class expressions.
+    class State {
+      @tracked show = false;
+    }
+    const state = new State();
+
+    await render(
+      <template>
+        {{#if state.show}}
+          <UserComponent as |user|>
+            {{#each user.orders as |order orderIdx|}}
+              <div data-order="{{orderIdx}}">
+                <ul>
+                  {{#each order.products as |product|}}
+                    <li data-product>{{product.name}}: {{product.price}}</li>
+                  {{/each}}
+                </ul>
+                {{#if order.product}}
+                  <p data-single-product>{{order.product.name}}:
+                    {{order.product.price}}</p>
+                {{/if}}
+              </div>
+            {{/each}}
+          </UserComponent>
+        {{/if}}
+      </template>,
+    );
+
+    state.show = true;
+    await settled();
+
+    assert.dom('[data-order="0"] [data-product]').exists({ count: 2 });
+    assert
+      .dom('[data-order="0"] [data-product]:nth-child(1)')
+      .hasText('Tears of Lys: 499.99');
+    assert
+      .dom('[data-order="0"] [data-product]:nth-child(2)')
+      .hasText('The Strangler: 299.99');
+    assert.dom('[data-order="0"] [data-single-product]').doesNotExist();
+    assert.dom('[data-order="1"] [data-product]').exists({ count: 1 });
+    assert
+      .dom('[data-order="1"] [data-product]')
+      .hasText('Milk of the Poppy: 9.99');
+    assert
+      .dom('[data-order="1"] [data-single-product]')
+      .hasText('Sweetsleep: 19.99');
+  });
+
   test('fragment array computed property', async function (this: TestContext, assert: Assert) {
     class OrderListComponent extends Component<{ Args: { order: any } }> {
       get productsByPrice() {
