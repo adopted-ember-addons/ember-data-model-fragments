@@ -66,11 +66,12 @@ module('unit - FragmentSchemaService', function (hooks) {
     ]);
   });
 
-  test('builds fields and attribute definitions once per type', function (assert: Assert) {
+  test('builds fields, cache fields and attribute definitions once per type', function (assert: Assert) {
     const service = buildSchemaService(store, assert);
     const person = { type: 'person' };
 
     const fields = service.fields(person);
+    const cacheFields = service.cacheFields(person);
     const attributes = service.attributesDefinitionFor(person);
     assert.verifySteps([
       'fields person',
@@ -80,8 +81,10 @@ module('unit - FragmentSchemaService', function (hooks) {
     ]);
 
     assert.strictEqual(service.fields(person), fields);
+    assert.strictEqual(service.cacheFields(person), cacheFields);
+    assert.strictEqual(service.resource(person).cacheFields, cacheFields);
     assert.strictEqual(service.attributesDefinitionFor(person), attributes);
-    assert.verifySteps([]);
+    assert.verifySteps(['resource person']);
 
     service.fields({ type: 'name' });
     assert.verifySteps(['fields name', 'modelFor name']);

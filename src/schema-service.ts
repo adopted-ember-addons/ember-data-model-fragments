@@ -52,6 +52,7 @@ export default class FragmentSchemaService {
   declare store: Store;
   declare _schema: any;
   declare _fieldsByType: Map<string, Map<string, any>>;
+  declare _cacheFieldsByType: Map<string, Map<string, any>>;
   declare _attributesByType: Map<string, Record<string, any>>;
 
   constructor(store: Store, schema: any) {
@@ -60,6 +61,7 @@ export default class FragmentSchemaService {
     // Merged once per type, as ember-data and EDMF look them up on every
     // attribute read, serialize and rollback, and a model's schema is fixed
     this._fieldsByType = new Map();
+    this._cacheFieldsByType = new Map();
     this._attributesByType = new Map();
   }
 
@@ -116,7 +118,15 @@ export default class FragmentSchemaService {
   }
 
   cacheFields(resource: any): Map<string, any> {
-    return mergedCacheFields(this._mergedFields(resource));
+    const type = getType(resource);
+    const cached = this._cacheFieldsByType.get(type);
+    if (cached) {
+      return cached;
+    }
+
+    const cacheFields = mergedCacheFields(this._mergedFields(resource));
+    this._cacheFieldsByType.set(type, cacheFields);
+    return cacheFields;
   }
 
   transformation(field: any): unknown {
@@ -138,7 +148,7 @@ export default class FragmentSchemaService {
     return {
       ...schema,
       fields: Array.from(fields.values()),
-      cacheFields: mergedCacheFields(fields),
+      cacheFields: this.cacheFields(resource),
     };
   }
 
