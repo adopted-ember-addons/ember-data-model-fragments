@@ -228,6 +228,49 @@ module('unit - `DS.Store`', function (hooks) {
     assert.strictEqual(person.name.first, 'Brandon', 'fragment is updated');
   });
 
+  // JSON:API forbids repeating a primary resource in `included`, but a server
+  // may still send one.
+  test('push merges fragments like attributes for a record in both `data` and `included`', function (this: TestContext, assert: Assert) {
+    store.push({
+      data: {
+        type: 'person',
+        id: '1',
+        attributes: {
+          nickName: 'Ned',
+          name: { first: 'Eddard', last: 'Stark' },
+          names: [{ first: 'Ned', last: 'Stark' }],
+        },
+      },
+      included: [
+        {
+          type: 'person',
+          id: '1',
+          attributes: {
+            nickName: 'Lord Stark',
+            name: { first: 'Ned', last: 'Stark' },
+            addresses: [{ street: '1 Great Keep', city: 'Winterfell' }],
+          },
+        },
+      ],
+    });
+
+    const person = store.peekRecord('person', 1);
+
+    assert.strictEqual(person.nickName, 'Ned', 'attribute is from `data`');
+    assert.strictEqual(person.name.first, 'Eddard', 'fragment is from `data`');
+    assert.deepEqual(
+      person.names.map((name: any) => name.first),
+      ['Ned'],
+      'fragment only in `data` is kept',
+    );
+    assert.deepEqual(
+      person.addresses.map((address: any) => address.street),
+      ['1 Great Keep'],
+      'fragment only in `included` is kept',
+    );
+    assert.notOk(person.hasDirtyAttributes, 'record is clean');
+  });
+
   test('unloadAll destroys fragments', function (this: TestContext, assert: Assert) {
     const person = store.createRecord('person', {
       name: {
